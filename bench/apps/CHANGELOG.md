@@ -1,5 +1,12 @@
 # @cutils-bench/apps
 
+## 0.0.3
+
+### Patch Changes
+
+- Updated dependencies:
+  - @cutils/cli@0.9.0
+
 ## 0.0.2
 
 ### Patch Changes
