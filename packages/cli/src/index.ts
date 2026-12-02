@@ -104,6 +104,8 @@ export interface ArgSpec {
   name: string;
   optional?: boolean; // may be omitted; absent → default else null (never undefined)
   variadic?: boolean; // collects the rest of the positionals → array (must be last)
+  remainder?: boolean; // passthrough capture: stop option parsing at the first non-option token, keep the whole tail verbatim → array (must be last; always variadic in effect)
+  keepDash?: boolean; // remainder only: keep the `--` token itself as the first captured element
   default?: unknown; // absent-optional value; run through validate() in command()
   description?: string;
   schema?: SchemaInput; // validates each element (per element for variadic)
@@ -230,11 +232,13 @@ export type ArgsFromSpec<
     : Acc
   : A extends readonly [infer H, ...infer T]
     ? T extends readonly ArgInput[]
-      ? H extends { variadic: true }
+      ? H extends { remainder: true }
         ? [...Acc, ArgOut<H>[]]
-        : H extends { optional: true }
-          ? ArgsFromSpec<T, [...Acc, ArgOut<H> | null]>
-          : ArgsFromSpec<T, [...Acc, ArgOut<H>]>
+        : H extends { variadic: true }
+          ? [...Acc, ArgOut<H>[]]
+          : H extends { optional: true }
+            ? ArgsFromSpec<T, [...Acc, ArgOut<H> | null]>
+            : ArgsFromSpec<T, [...Acc, ArgOut<H>]>
       : Acc
     : Acc;
 
@@ -257,6 +261,8 @@ export interface ArgDef {
   name: string;
   optional: boolean;
   variadic: boolean;
+  remainder: boolean;
+  keepDash: boolean;
   hasDefault: boolean;
   defaultValue: unknown;
   description: string;
@@ -290,6 +296,33 @@ export interface CommandDef {
   handler: ((opts: unknown, args: unknown[]) => unknown) | null;
 }
 
+// Help rendering knobs. `color` defaults to "auto" (TTY detection plus the
+// NO_COLOR / FORCE_COLOR / TERM=dumb conventions); `width` is the wrap
+// width (default 78, ignored when <= 0); `sections` switches between the
+// sectioned layout (default) and the legacy flat layout;
+// `showGlobalOptions` toggles the GLOBAL OPTIONS section (default true).
+export interface HelpOptions {
+  color?: boolean | "auto";
+  width?: number;
+  sections?: boolean;
+  showGlobalOptions?: boolean;
+  theme?: HelpTheme;
+  // Escape hatch for hosts where the library cannot see the TTY (a
+  // compiled ELF, a wrapped stream): pass the answer in explicitly.
+  // Overrides the auto-detection; ignored when `color` is set.
+  tty?: boolean;
+}
+
+// Per-part ANSI codes for the sectioned help. An empty string turns that
+// part off; omitted members fall back to the built-in theme. Only used when
+// color is enabled — with color disabled the output carries no escapes.
+export interface HelpTheme {
+  heading?: string; // section headings (default: bold)
+  command?: string; // command names (default: green)
+  flag?: string; // option flags (default: green)
+  metavar?: string; // metavars and argument names (default: dim)
+}
+
 // The program is a root command node with name/version extras. All node
 // fields are optional — a program can be pure dispatcher, a single-command
 // CLI (args/options/handler, no commands), or both.
@@ -305,6 +338,10 @@ export interface ProgramSpec<
   schema?: SchemaInput;
   handler?: (opts: OptsFromOptions<O>, args: ArgsFromSpec<A>) => unknown;
   commands?: Record<string, CommandDef>;
+  help?: HelpOptions; // help rendering knobs (sectioned layout by default)
+  examples?: string; // EXAMPLES section body (raw text)
+  learnMore?: string; // LEARN MORE section body (raw text)
+  env?: string; // ENVIRONMENT VARIABLES section body (raw text)
 }
 
 // The non-generic slice of ProgramSpec the descent/help machinery
@@ -313,6 +350,10 @@ export interface ProgramHead {
   name: string;
   version?: string;
   description?: string;
+  help?: HelpOptions;
+  examples?: string;
+  learnMore?: string;
+  env?: string;
 }
 
 // What a command-level schema receives.
@@ -678,19 +719,38 @@ function normalizeOptions(specOpts: Record<string, OptionInput>): Record<string,
 
 function normalizeArgs(
   /**
-   * @param {readonly (string | {name: string, optional?: boolean, variadic?: boolean, description?: string, schema?: SchemaInputTwin, default?: unknown})[]} specArgs
-   * @returns {{name: string, optional: boolean, variadic: boolean, hasDefault: boolean, defaultValue: unknown, description: string, schema: ValidatorTwin | null}[]}
+   * @param {readonly (string | {name: string, optional?: boolean, variadic?: boolean, remainder?: boolean, keepDash?: boolean, description?: string, schema?: SchemaInputTwin, default?: unknown})[]} specArgs
+   * @returns {{name: string, optional: boolean, variadic: boolean, remainder: boolean, keepDash: boolean, hasDefault: boolean, defaultValue: unknown, description: string, schema: ValidatorTwin | null}[]}
    */
   specArgs: readonly ArgInput[],
 ): ArgDef[] {
   const defs: ArgDef[] = [];
   let sawOptional = false;
+  // Pre-pass: at most one remainder arg per command. Checked before the
+  // per-arg rules so two remainders always report THIS cause, not the
+  // must-be-last rule that the first one would trip.
+  let remCount = 0;
+  let remName = "";
+  for (let r = 0; r < specArgs.length; r++) {
+    const re = specArgs[r];
+    if (typeof re !== "string" && re.remainder === true) {
+      remCount = remCount + 1;
+      if (remCount === 2) {
+        remName = re.name;
+      }
+    }
+  }
+  if (remCount > 1) {
+    throw new Error("E_BAD_OPTION: only one remainder arg per command (<" + remName + ">)");
+  }
   for (let i = 0; i < specArgs.length; i++) {
     const entry = specArgs[i];
     const def: ArgDef = {
       name: "",
       optional: false,
       variadic: false,
+      remainder: false,
+      keepDash: false,
       hasDefault: false,
       defaultValue: null,
       description: "",
@@ -702,6 +762,8 @@ function normalizeArgs(
       def.name = entry.name;
       def.optional = entry.optional === true;
       def.variadic = entry.variadic === true;
+      def.remainder = entry.remainder === true;
+      def.keepDash = entry.keepDash === true;
       def.description = entry.description === undefined ? "" : entry.description;
       def.schema = normalizeSchema(entry.schema, "<" + entry.name + ">");
       if (entry.default !== undefined) {
@@ -715,7 +777,18 @@ function normalizeArgs(
     if (def.variadic && i !== specArgs.length - 1) {
       throw new Error("E_BAD_OPTION: variadic arg <" + def.name + "> must be last");
     }
-    if (sawOptional && !def.optional && !def.variadic) {
+    if (def.remainder) {
+      if (i !== specArgs.length - 1) {
+        throw new Error("E_BAD_OPTION: remainder arg <" + def.name + "> must be last");
+      }
+      if (def.variadic) {
+        throw new Error("E_BAD_OPTION: remainder arg <" + def.name + "> cannot also be variadic");
+      }
+    }
+    if (def.keepDash && !def.remainder) {
+      throw new Error("E_BAD_OPTION: keepDash applies to remainder args only");
+    }
+    if (sawOptional && !def.optional && !def.variadic && !def.remainder) {
       throw new Error(
         "E_BAD_OPTION: required arg <" + def.name + "> cannot follow an optional arg",
       );
@@ -754,10 +827,7 @@ function isSchemaValue(v: unknown): boolean {
 // or zod schema carries no top-level validate), then a bare validator.
 // Throws at construction when no validate path exists so a schema-less
 // "schema" can never silently pass.
-function normalizeSchema(
-  input: SchemaInput | undefined,
-  label: string,
-): StandardValidator | null {
+function normalizeSchema(input: SchemaInput | undefined, label: string): StandardValidator | null {
   // JSDoc twin for --npm-static consumers (no .d.ts surface): the literal
   // shape is what makes the `schema` member of OptionDef/ArgDef records
   // concrete under dist-JS inference (SC9001 "field is nullT" without it).
@@ -875,6 +945,7 @@ interface Scan {
   values: Record<string, unknown>;
   positionals: string[];
   unknownCommand: string; // "" or the unmatched operand (commands + no args)
+  tail: string[]; // verbatim remainder tokens (remainder args only)
 }
 
 function seedValues(optionEntries: [string, OptionDef][]): Record<string, unknown> {
@@ -899,12 +970,19 @@ function seedValues(optionEntries: [string, OptionDef][]): Record<string, unknow
   return values;
 }
 
-function scanNode(prog: ProgramHead, pathLabel: string, node: CommandDef, args: string[]): Scan {
+function scanNode(
+  prog: ProgramHead,
+  pathLabel: string,
+  node: CommandDef,
+  root: CommandDef,
+  args: string[],
+): Scan {
   const optionEntries = Object.entries(node.options);
   const cmdEntries = Object.entries(node.commands);
   const hasCommands = cmdEntries.length > 0;
   const values = seedValues(optionEntries);
   const positionals: string[] = [];
+  const tail: string[] = [];
   const out: Scan = {
     done: false,
     code: 0,
@@ -916,14 +994,57 @@ function scanNode(prog: ProgramHead, pathLabel: string, node: CommandDef, args: 
     values: values,
     positionals: positionals,
     unknownCommand: "",
+    tail: tail,
   };
 
+  // A remainder arg switches this node to passthrough mode: option parsing
+  // ends at the first non-option token (or at `--`); everything from there on
+  // is captured verbatim. Nodes without a remainder keep the legacy behavior.
+  let remDef: ArgDef | null = null;
+  let remKeepDash = false;
+  // Required positionals declared BEFORE the remainder consume their tokens
+  // first; optional ones never consume (they fall back to default/null).
+  let remPre = 0;
+  const last = node.args.length - 1;
+  if (node.args.length > 0 && node.args[last].remainder) {
+    remDef = node.args[last];
+    remKeepDash = remDef.keepDash;
+    for (let p = 0; p < last; p++) {
+      if (!node.args[p].optional) {
+        remPre = remPre + 1;
+      }
+    }
+  }
+
   let endOpts = false;
+  let passthrough = false;
+  let preFilled = 0;
   let i = 0;
   while (i < args.length) {
     const tok = args[i];
+    // Passthrough: the tail is captured verbatim — no option parsing, no
+    // help interception. `--help` here belongs to the user's command.
+    if (passthrough) {
+      tail.push(tok);
+      i = i + 1;
+      continue;
+    }
     if (endOpts) {
-      positionals.push(tok);
+      if (remDef !== null) {
+        if (preFilled < remPre) {
+          positionals.push(tok);
+          preFilled = preFilled + 1;
+        } else {
+          // keepDash keeps the `--` token itself as the first element
+          // (argparse-style); by default it is consumed silently.
+          if (remKeepDash && tail.length === 0) {
+            tail.push("--");
+          }
+          tail.push(tok);
+        }
+      } else {
+        positionals.push(tok);
+      }
       i = i + 1;
       continue;
     }
@@ -933,7 +1054,7 @@ function scanNode(prog: ProgramHead, pathLabel: string, node: CommandDef, args: 
       continue;
     }
     if (tok === "--help") {
-      printNodeHelp(prog, pathLabel, node);
+      printNodeHelp(prog, pathLabel, node, root);
       out.done = true;
       return out;
     }
@@ -1036,7 +1157,7 @@ function scanNode(prog: ProgramHead, pathLabel: string, node: CommandDef, args: 
         const k = findShort(optionEntries, c);
         if (k < 0) {
           if (c === "h" && j === 1 && tok.length === 2) {
-            printNodeHelp(prog, pathLabel, node);
+            printNodeHelp(prog, pathLabel, node, root);
             out.done = true;
             return out;
           }
@@ -1138,24 +1259,25 @@ function scanNode(prog: ProgramHead, pathLabel: string, node: CommandDef, args: 
       }
       if (node.args.length === 0) {
         // Commands-only node: an unmatched operand is an unknown command.
-        const names: string[] = [];
-        for (let c = 0; c < cmdEntries.length; c++) {
-          names.push(cmdEntries[c][0]);
-          const al = cmdEntries[c][1].aliases;
-          for (let a = 0; a < al.length; a++) {
-            names.push(al[a]);
-          }
-        }
-        const sug = suggest(tok, names);
+        // --- A3: did-you-mean suggestions ---
         out.done = true;
-        out.code =
-          sug === ""
-            ? fail("unknown command '" + tok + "'")
-            : fail("unknown command '" + tok + "' — did you mean '" + sug + "'?");
+        out.code = printUnknownCommand(prog, pathLabel, node, tok);
         return out;
       }
     }
+    if (remDef !== null && preFilled >= remPre) {
+      // Passthrough onset (clipanion Option.Proxy semantics): option parsing
+      // stops here; this and every following token is captured verbatim —
+      // help does NOT win past this point.
+      passthrough = true;
+      tail.push(tok);
+      i = i + 1;
+      continue;
+    }
     positionals.push(tok);
+    if (remDef !== null && preFilled < remPre) {
+      preFilled = preFilled + 1;
+    }
     i = i + 1;
   }
   return out;
@@ -1181,12 +1303,26 @@ interface Assigned {
   args: unknown[];
 }
 
-function assignArgs(node: CommandDef, positionals: string[]): Assigned {
+function assignArgs(node: CommandDef, positionals: string[], tail: string[]): Assigned {
   const defs = node.args;
   const slots: unknown[] = [];
   let pos = 0;
   for (let i = 0; i < defs.length; i++) {
     const def = defs[i];
+    if (def.remainder) {
+      // The passthrough tail is captured verbatim: each token is copied as
+      // the raw string even when a schema is declared (schemas do not run —
+      // the value belongs to the wrapped command, not to us).
+      const rest: string[] = [];
+      for (let t = 0; t < tail.length; t++) {
+        rest.push(tail[t]);
+      }
+      if (!def.optional && rest.length === 0) {
+        return { error: "missing required argument '" + def.name + "'", args: [] };
+      }
+      slots.push(rest);
+      continue;
+    }
     if (def.variadic) {
       const rest: unknown[] = [];
       while (pos < positionals.length) {
@@ -1226,12 +1362,27 @@ function assignArgs(node: CommandDef, positionals: string[]): Assigned {
 
 // Async twin of assignArgs: identical walk, but each arg schema outcome is
 // awaited so Promise-returning validators work under runAsync.
-async function assignArgsAsync(node: CommandDef, positionals: string[]): Promise<Assigned> {
+async function assignArgsAsync(
+  node: CommandDef,
+  positionals: string[],
+  tail: string[],
+): Promise<Assigned> {
   const defs = node.args;
   const slots: unknown[] = [];
   let pos = 0;
   for (let i = 0; i < defs.length; i++) {
     const def = defs[i];
+    if (def.remainder) {
+      const rest: string[] = [];
+      for (let t = 0; t < tail.length; t++) {
+        rest.push(tail[t]);
+      }
+      if (!def.optional && rest.length === 0) {
+        return { error: "missing required argument '" + def.name + "'", args: [] };
+      }
+      slots.push(rest);
+      continue;
+    }
     if (def.variadic) {
       const rest: unknown[] = [];
       while (pos < positionals.length) {
@@ -1465,6 +1616,7 @@ function finishNodeSync(
   prog: ProgramHead,
   pathLabel: string,
   node: CommandDef,
+  root: CommandDef,
   values: Record<string, unknown>,
   slots: unknown[],
 ): number {
@@ -1481,7 +1633,7 @@ function finishNodeSync(
     }
   }
   if (node.handler === null) {
-    printNodeHelp(prog, pathLabel, node);
+    printNodeHelp(prog, pathLabel, node, root);
     return 0;
   }
   const r = node.handler(values, slots);
@@ -1495,6 +1647,7 @@ async function finishNodeAsync(
   prog: ProgramHead,
   pathLabel: string,
   node: CommandDef,
+  root: CommandDef,
   values: Record<string, unknown>,
   slots: unknown[],
 ): Promise<number> {
@@ -1511,7 +1664,7 @@ async function finishNodeAsync(
     }
   }
   if (node.handler === null) {
-    printNodeHelp(prog, pathLabel, node);
+    printNodeHelp(prog, pathLabel, node, root);
     return 0;
   }
   const r = node.handler(values, slots);
@@ -1527,44 +1680,39 @@ function walkHelp(
   prog: ProgramHead,
   pathLabel: string,
   node: CommandDef,
+  root: CommandDef,
   tokens: string[],
 ): number {
   if (tokens.length === 0) {
-    printNodeHelp(prog, pathLabel, node);
+    printNodeHelp(prog, pathLabel, node, root);
     return 0;
   }
   const found = findCommand(node.commands, tokens[0]);
   if (found === null) {
-    const entries = Object.entries(node.commands);
-    const names: string[] = [];
-    for (let i = 0; i < entries.length; i++) {
-      names.push(entries[i][0]);
-    }
-    const sug = suggest(tokens[0], names);
-    return sug === ""
-      ? fail("unknown command '" + tokens[0] + "'")
-      : fail("unknown command '" + tokens[0] + "' — did you mean '" + sug + "'?");
+    // --- A3: did-you-mean suggestions ---
+    return printUnknownCommand(prog, pathLabel, node, tokens[0]);
   }
   const rest: string[] = [];
   for (let i = 1; i < tokens.length; i++) {
     rest.push(tokens[i]);
   }
-  return walkHelp(prog, pathLabel + " " + found[0], found[1], rest);
+  return walkHelp(prog, pathLabel + " " + found[0], found[1], root, rest);
 }
 
 function runNode(prog: ProgramHead, pathLabel: string, node: CommandDef, args: string[]): number {
+  const root = node;
   let cur = node;
   let curArgs = args;
   let path = pathLabel;
   for (;;) {
-    const sc = scanNode(prog, path, cur, curArgs);
+    const sc = scanNode(prog, path, cur, root, curArgs);
     if (sc.helpTokens.length > 0) {
-      return walkHelp(prog, path, cur, sc.helpTokens);
+      return walkHelp(prog, path, cur, root, sc.helpTokens);
     }
     if (sc.done) {
       return sc.code;
     }
-    const asg = assignArgs(cur, sc.positionals);
+    const asg = assignArgs(cur, sc.positionals, sc.tail);
     if (asg.error !== "") {
       return fail(asg.error);
     }
@@ -1589,7 +1737,7 @@ function runNode(prog: ProgramHead, pathLabel: string, node: CommandDef, args: s
       curArgs = sc.rest;
       continue;
     }
-    return finishNodeSync(prog, path, cur, sc.values, asg.args);
+    return finishNodeSync(prog, path, cur, root, sc.values, asg.args);
   }
 }
 
@@ -1599,18 +1747,19 @@ async function runNodeAsync(
   node: CommandDef,
   args: string[],
 ): Promise<number> {
+  const root = node;
   let cur = node;
   let curArgs = args;
   let path = pathLabel;
   for (;;) {
-    const sc = scanNode(prog, path, cur, curArgs);
+    const sc = scanNode(prog, path, cur, root, curArgs);
     if (sc.helpTokens.length > 0) {
-      return walkHelp(prog, path, cur, sc.helpTokens);
+      return walkHelp(prog, path, cur, root, sc.helpTokens);
     }
     if (sc.done) {
       return sc.code;
     }
-    const asg = await assignArgsAsync(cur, sc.positionals);
+    const asg = await assignArgsAsync(cur, sc.positionals, sc.tail);
     if (asg.error !== "") {
       return fail(asg.error);
     }
@@ -1632,11 +1781,15 @@ async function runNodeAsync(
       curArgs = sc.rest;
       continue;
     }
-    return finishNodeAsync(prog, path, cur, sc.values, asg.args);
+    return finishNodeAsync(prog, path, cur, root, sc.values, asg.args);
   }
 }
 
 // ---------------------------------------------------------------- help
+
+// The legacy (flat) layout: Usage / Arguments / Commands / Options with a
+// flat `name version — description` head. Kept byte-compatible with the
+// pre-v1 output and reachable via `help: { sections: false }`.
 
 function pad(s: string, w: number): string {
   let out = s;
@@ -1649,16 +1802,503 @@ function pad(s: string, w: number): string {
 // metavar label for one declared arg: <req> / [opt] / <var...> / [var...].
 function argLabel(def: ArgDef): string {
   let inner = def.name;
-  if (def.variadic) {
+  if (def.variadic || def.remainder) {
     inner = inner + "...";
   }
   return def.optional ? "[" + inner + "]" : "<" + inner + ">";
 }
 
-// One help for every level: root prints the name/version/description head,
-// subcommands print `path — desc`. Sections: Usage / Arguments / Commands /
-// Options, each rendered only when non-empty.
-function printNodeHelp(prog: ProgramHead, pathLabel: string, node: CommandDef): void {
+// ---------------------------------------------------------------- colors
+
+const ANSI_RESET = "\u001b[0m";
+const ANSI_BOLD = "\u001b[1m";
+const ANSI_GREEN = "\u001b[32m";
+const ANSI_DIM = "\u001b[2m";
+
+// Default wrap width for the sectioned layout.
+const DEFAULT_HELP_WIDTH = 78;
+
+// The resolved theme: one escape sequence per part, "" = that part is off.
+interface ResolvedTheme {
+  heading: string;
+  command: string;
+  flag: string;
+  metavar: string;
+}
+
+function resolveTheme(t: HelpTheme | undefined): ResolvedTheme {
+  let heading = ANSI_BOLD;
+  let command = ANSI_GREEN;
+  let flag = ANSI_GREEN;
+  let metavar = ANSI_DIM;
+  if (t !== undefined) {
+    if (t.heading !== undefined) {
+      heading = t.heading;
+    }
+    if (t.command !== undefined) {
+      command = t.command;
+    }
+    if (t.flag !== undefined) {
+      flag = t.flag;
+    }
+    if (t.metavar !== undefined) {
+      metavar = t.metavar;
+    }
+  }
+  return { heading: heading, command: command, flag: flag, metavar: metavar };
+}
+
+// One environment read. A missing variable reads as the empty string.
+function envValue(name: string): string {
+  const v = process.env[name];
+  if (v === undefined) {
+    return "";
+  }
+  return v;
+}
+
+// Is stdout a terminal? The compiled ELF may not expose process.stdout at
+// all, so the read is guarded and falls back to false.
+function detectTTY(): boolean {
+  try {
+    const so: unknown = process.stdout;
+    if (so === undefined || so === null) {
+      return false;
+    }
+    const t: unknown = (so as { isTTY?: unknown }).isTTY;
+    return t === true;
+  } catch {
+    return false;
+  }
+}
+
+// The auto-detection policy shared by shouldColor() and the renderer:
+// NO_COLOR wins over FORCE_COLOR (an explicit opt-out beats an opt-in),
+// TERM=dumb disables, otherwise color follows the TTY check.
+function autoColor(tty: boolean): boolean {
+  if (envValue("NO_COLOR") !== "") {
+    return false;
+  }
+  if (envValue("FORCE_COLOR") !== "") {
+    return true;
+  }
+  if (envValue("TERM") === "dumb") {
+    return false;
+  }
+  return tty;
+}
+
+/**
+ * Whether the help output should carry ANSI escapes.
+ * @param {boolean | "auto"} [mode] true = always, false = never, "auto" (default) = TTY + env conventions
+ * @returns {boolean}
+ */
+export function shouldColor(mode?: boolean | "auto"): boolean {
+  if (mode === true) {
+    return true;
+  }
+  if (mode === false) {
+    return false;
+  }
+  return autoColor(detectTTY());
+}
+
+// Color decision for one program: an explicit `color` wins, otherwise the
+// auto policy runs (TTY detection + NO_COLOR / FORCE_COLOR / TERM=dumb).
+function resolveColor(help: HelpOptions | undefined): boolean {
+  if (help === undefined) {
+    return autoColor(detectTTY());
+  }
+  if (help.color === true) {
+    return true;
+  }
+  if (help.color === false) {
+    return false;
+  }
+  if (help.tty !== undefined) {
+    return autoColor(help.tty);
+  }
+  return autoColor(detectTTY());
+}
+
+// ---------------------------------------------------------------- sectioned
+
+// A label is a list of styled segments so the visible width (used for the
+// column alignment) stays independent of the escape sequences.
+interface Seg {
+  text: string;
+  style: string; // "" | "command" | "flag" | "metavar"
+}
+
+// One two-column row: the left label and the right description.
+interface Row {
+  segs: Seg[];
+  desc: string;
+}
+
+function segsWidth(segs: Seg[]): number {
+  let w = 0;
+  for (let i = 0; i < segs.length; i++) {
+    w = w + segs[i].text.length;
+  }
+  return w;
+}
+
+// Apply the theme to one segment. With color off the raw text is returned,
+// so the output carries no escape sequence at all.
+function segText(seg: Seg, theme: ResolvedTheme, colored: boolean): string {
+  if (!colored || seg.style === "") {
+    return seg.text;
+  }
+  let code = "";
+  if (seg.style === "command") {
+    code = theme.command;
+  } else if (seg.style === "flag") {
+    code = theme.flag;
+  } else if (seg.style === "metavar") {
+    code = theme.metavar;
+  }
+  if (code === "") {
+    return seg.text;
+  }
+  return code + seg.text + ANSI_RESET;
+}
+
+// Greedy word wrap. Words are never broken; a word longer than the width
+// simply overflows its line.
+function wrapText(text: string, maxWidth: number): string[] {
+  const out: string[] = [];
+  if (maxWidth <= 0) {
+    out.push(text);
+    return out;
+  }
+  const words = text.split(" ");
+  let line = "";
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i];
+    if (w === "") {
+      continue;
+    }
+    if (line === "") {
+      line = w;
+      continue;
+    }
+    if (line.length + 1 + w.length <= maxWidth) {
+      line = line + " " + w;
+      continue;
+    }
+    out.push(line);
+    line = w;
+  }
+  out.push(line);
+  return out;
+}
+
+// Trim trailing spaces from a rendered line (never emit trailing whitespace).
+function trimEnd(s: string): string {
+  let end = s.length;
+  while (end > 0 && s.charAt(end - 1) === " ") {
+    end = end - 1;
+  }
+  return s.substring(0, end);
+}
+
+// Render the two-column rows: left label column, right description column,
+// with a two-space gap and hanging-indent continuation lines.
+function renderRows(rows: Row[], theme: ResolvedTheme, colored: boolean, width: number): string[] {
+  const lines: string[] = [];
+  let w = 0;
+  for (let i = 0; i < rows.length; i++) {
+    const lw = segsWidth(rows[i].segs);
+    if (lw > w) {
+      w = lw;
+    }
+  }
+  // The description column starts after the widest label plus the gap. When
+  // that leaves too little room the description is stacked under the label
+  // instead, so no line ever exceeds the width.
+  let descCol = 2 + w + 2;
+  let stacked = false;
+  if (width > 0 && descCol > width - 10) {
+    descCol = 2;
+    stacked = true;
+  }
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    let label = "";
+    for (let s = 0; s < row.segs.length; s++) {
+      label = label + segText(row.segs[s], theme, colored);
+    }
+    if (row.desc === "") {
+      lines.push(trimEnd("  " + label));
+      continue;
+    }
+    if (stacked) {
+      lines.push(trimEnd("  " + label));
+      const wrapped = wrapText(row.desc, width - 2);
+      for (let k = 0; k < wrapped.length; k++) {
+        lines.push(trimEnd("  " + wrapped[k]));
+      }
+      continue;
+    }
+    const wrapped = wrapText(row.desc, width - descCol);
+    for (let k = 0; k < wrapped.length; k++) {
+      if (k === 0) {
+        lines.push(trimEnd("  " + label + pad("", w - segsWidth(row.segs)) + "  " + wrapped[k]));
+      } else {
+        lines.push(trimEnd(pad("", descCol) + wrapped[k]));
+      }
+    }
+  }
+  return lines;
+}
+
+// A raw (caller-supplied) section body: emitted verbatim, minus trailing
+// spaces on each line.
+function rawLines(body: string): string[] {
+  const parts = body.split("\n");
+  const out: string[] = [];
+  for (let i = 0; i < parts.length; i++) {
+    out.push(trimEnd(parts[i]));
+  }
+  return out;
+}
+
+// The option rows of one node: the declared options, then --help (and
+// --version on the root screen).
+function optionRows(
+  optionEntries: [string, OptionDef][],
+  includeHelp: boolean,
+  includeVersion: boolean,
+): Row[] {
+  const rows: Row[] = [];
+  for (let i = 0; i < optionEntries.length; i++) {
+    const name = optionEntries[i][0];
+    const def = optionEntries[i][1];
+    if (def.hidden) {
+      continue;
+    }
+    const segs: Seg[] = [];
+    if (def.short !== "") {
+      segs.push({ text: "-" + def.short, style: "flag" });
+      segs.push({ text: ", ", style: "" });
+      segs.push({ text: "--" + name, style: "flag" });
+    } else {
+      segs.push({ text: "    ", style: "" });
+      segs.push({ text: "--" + name, style: "flag" });
+    }
+    if (def.flag) {
+      if (def.negatable) {
+        segs.push({ text: ", ", style: "" });
+        segs.push({ text: "--no-" + name, style: "flag" });
+      }
+    } else {
+      const meta = def.metavar !== "" ? def.metavar : name;
+      segs.push({ text: " ", style: "" });
+      if (def.optionalValue) {
+        segs.push({ text: "[<" + meta + ">]", style: "metavar" });
+      } else if (def.variadic) {
+        segs.push({ text: "<" + meta + "...>", style: "metavar" });
+      } else {
+        segs.push({ text: "<" + meta + ">", style: "metavar" });
+      }
+    }
+    let desc = def.description;
+    if (def.hasDefault) {
+      desc = desc + " (default: " + String(def.defaultValue) + ")";
+    }
+    if (def.envName !== "") {
+      desc = desc + " (env: " + def.envName + ")";
+    }
+    rows.push({ segs: segs, desc: desc });
+  }
+  if (includeHelp) {
+    rows.push({
+      segs: [
+        { text: "-h", style: "flag" },
+        { text: ", ", style: "" },
+        { text: "--help", style: "flag" },
+      ],
+      desc: "show help",
+    });
+  }
+  if (includeVersion) {
+    rows.push({
+      segs: [
+        { text: "    ", style: "" },
+        { text: "--version", style: "flag" },
+      ],
+      desc: "show version",
+    });
+  }
+  return rows;
+}
+
+// The visible subcommands, labelled `name|alias`.
+function commandRows(cmdEntries: [string, CommandDef][]): Row[] {
+  const rows: Row[] = [];
+  for (let i = 0; i < cmdEntries.length; i++) {
+    const cmd = cmdEntries[i][1];
+    if (cmd.hidden) {
+      continue;
+    }
+    const segs: Seg[] = [{ text: cmdEntries[i][0], style: "command" }];
+    for (let a = 0; a < cmd.aliases.length; a++) {
+      segs.push({ text: "|" + cmd.aliases[a], style: "command" });
+    }
+    rows.push({ segs: segs, desc: cmd.description });
+  }
+  return rows;
+}
+
+// The positional args of one node.
+function argRows(node: CommandDef): Row[] {
+  const rows: Row[] = [];
+  for (let i = 0; i < node.args.length; i++) {
+    rows.push({
+      segs: [{ text: argLabel(node.args[i]), style: "metavar" }],
+      desc: node.args[i].description,
+    });
+  }
+  return rows;
+}
+
+// The usage line of one node.
+function usageLine(pathLabel: string, node: CommandDef, isRoot: boolean): string {
+  let usage = pathLabel;
+  for (let i = 0; i < node.args.length; i++) {
+    usage = usage + " " + argLabel(node.args[i]);
+  }
+  if (Object.entries(node.commands).length > 0) {
+    usage = usage + " <command>";
+  }
+  if (Object.entries(node.options).length > 0 || isRoot) {
+    usage = usage + " [options]";
+  }
+  return usage;
+}
+
+// The sectioned help screen: ALL-CAPS section headings, two-column rows
+// with hanging-indent wrapping, and (when enabled) ANSI styling. Sections
+// are emitted only when they carry content.
+function printSectionedHelp(
+  prog: ProgramHead,
+  pathLabel: string,
+  node: CommandDef,
+  root: CommandDef,
+): void {
+  const isRoot = pathLabel === prog.name;
+  const help = prog.help;
+  const colored = resolveColor(help);
+  const theme = resolveTheme(help === undefined ? undefined : help.theme);
+  let width = DEFAULT_HELP_WIDTH;
+  if (help !== undefined && help.width !== undefined && help.width > 0) {
+    width = help.width;
+  }
+  let showGlobal = true;
+  if (help !== undefined && help.showGlobalOptions !== undefined) {
+    showGlobal = help.showGlobalOptions;
+  }
+
+  // Head line: `name version` on the root, the command path below it.
+  let head = isRoot ? prog.name : pathLabel;
+  if (isRoot && prog.version !== undefined) {
+    head = head + " " + prog.version;
+  }
+  console.log(head);
+  console.log("");
+
+  // One entry per rendered section: the heading and its lines.
+  const headings: string[] = [];
+  const bodies: string[][] = [];
+
+  // DESCRIPTION
+  if (node.description !== "") {
+    const wrapped = wrapText(node.description, width - 2);
+    const lines: string[] = [];
+    for (let i = 0; i < wrapped.length; i++) {
+      lines.push("  " + wrapped[i]);
+    }
+    headings.push("DESCRIPTION");
+    bodies.push(lines);
+  }
+
+  // USAGE
+  const usage = usageLine(pathLabel, node, isRoot);
+  const usageWrapped = wrapText(usage, width - 2);
+  const usageLines: string[] = [];
+  for (let i = 0; i < usageWrapped.length; i++) {
+    usageLines.push("  " + usageWrapped[i]);
+  }
+  headings.push("USAGE");
+  bodies.push(usageLines);
+
+  // ARGUMENTS
+  const argList = argRows(node);
+  if (argList.length > 0) {
+    headings.push("ARGUMENTS");
+    bodies.push(renderRows(argList, theme, colored, width));
+  }
+
+  // COMMANDS
+  const cmdList = commandRows(Object.entries(node.commands));
+  if (cmdList.length > 0) {
+    headings.push("COMMANDS");
+    bodies.push(renderRows(cmdList, theme, colored, width));
+  }
+
+  // OPTIONS
+  const optList = optionRows(Object.entries(node.options), true, isRoot);
+  if (optList.length > 0) {
+    headings.push("OPTIONS");
+    bodies.push(renderRows(optList, theme, colored, width));
+  }
+
+  // GLOBAL OPTIONS — the root node's own options, shown on the root screen
+  // (when it has subcommands) and on every subcommand screen. The parse
+  // semantics are untouched: root options are not inherited by children.
+  if (showGlobal) {
+    const globalRows = optionRows(Object.entries(root.options), false, false);
+    const rootHasCommands = Object.entries(root.commands).length > 0;
+    if (globalRows.length > 0 && (!isRoot || rootHasCommands)) {
+      headings.push("GLOBAL OPTIONS");
+      bodies.push(renderRows(globalRows, theme, colored, width));
+    }
+  }
+
+  // EXAMPLES / ENVIRONMENT VARIABLES / LEARN MORE — program-level bodies,
+  // rendered verbatim on the root screen.
+  if (isRoot) {
+    if (prog.examples !== undefined && prog.examples !== "") {
+      headings.push("EXAMPLES");
+      bodies.push(rawLines(prog.examples));
+    }
+    if (prog.env !== undefined && prog.env !== "") {
+      headings.push("ENVIRONMENT VARIABLES");
+      bodies.push(rawLines(prog.env));
+    }
+    if (prog.learnMore !== undefined && prog.learnMore !== "") {
+      headings.push("LEARN MORE");
+      bodies.push(rawLines(prog.learnMore));
+    }
+  }
+
+  // Emit: heading, rows, blank line between sections.
+  for (let b = 0; b < headings.length; b++) {
+    const heading = headings[b];
+    console.log(colored ? theme.heading + heading + ANSI_RESET : heading);
+    const lines = bodies[b];
+    for (let i = 0; i < lines.length; i++) {
+      console.log(lines[i]);
+    }
+    if (b < headings.length - 1) {
+      console.log("");
+    }
+  }
+}
+
+// The legacy flat help screen — byte-compatible with the pre-v1 output.
+function printLegacyHelp(prog: ProgramHead, pathLabel: string, node: CommandDef): void {
   const isRoot = pathLabel === prog.name;
   if (isRoot) {
     let head = prog.name;
@@ -1797,21 +2437,25 @@ function printNodeHelp(prog: ProgramHead, pathLabel: string, node: CommandDef): 
   }
 }
 
-// ---------------------------------------------------------------- suggestions
-
-function suggest(input: string, names: string[]): string {
-  let best = "";
-  let bestDist = 3; // only distances <= 2 or a prefix match qualify
-  for (let i = 0; i < names.length; i++) {
-    const n = names[i];
-    const prefix = n.substring(0, input.length) === input || input.substring(0, n.length) === n;
-    const d = editDistance(input, n);
-    if ((d <= 2 || prefix) && d < bestDist) {
-      best = n;
-      bestDist = d;
-    }
+// One help for every level: the root screen, a subcommand screen, or the
+// `help <path…>` walk — the sectioned layout by default, the legacy flat
+// layout when `help.sections` is false.
+function printNodeHelp(
+  prog: ProgramHead,
+  pathLabel: string,
+  node: CommandDef,
+  root: CommandDef,
+): void {
+  const help = prog.help;
+  let sections = true;
+  if (help !== undefined && help.sections !== undefined) {
+    sections = help.sections;
   }
-  return best;
+  if (sections) {
+    printSectionedHelp(prog, pathLabel, node, root);
+    return;
+  }
+  printLegacyHelp(prog, pathLabel, node);
 }
 
 function editDistance(a: string, b: string): number {
@@ -1846,4 +2490,95 @@ function editDistance(a: string, b: string): number {
     prev = cur;
   }
   return prev[n];
+}
+
+// --- A3: did-you-mean suggestions ---
+// General similarity matcher over a name pool (visible command names +
+// aliases, as passed by the caller). A candidate qualifies when its edit
+// distance to the input is <= 2, or either side is a prefix of the other.
+// Returned sorted by distance, then alphabetically, capped at 3 — the
+// gh/cobra "Did you mean this?" block shape. Comparison is case-sensitive:
+// command names are argv identifiers, not prose.
+interface SuggestCand {
+  name: string;
+  dist: number;
+}
+
+/**
+ * Rank candidate names for an unknown command against `input`.
+ * @param {string} input
+ * @param {string[]} names
+ * @returns {string[]}
+ */
+export function suggestCommands(input: string, names: string[]): string[] {
+  const cand: SuggestCand[] = [];
+  for (let i = 0; i < names.length; i++) {
+    const n = names[i];
+    const prefix = n.substring(0, input.length) === input || input.substring(0, n.length) === n;
+    const d = editDistance(input, n);
+    if (d <= 2 || prefix) {
+      cand.push({ name: n, dist: d });
+    }
+  }
+  sortCandidates(cand);
+  const out: string[] = [];
+  for (let i = 0; i < cand.length && out.length < 3; i++) {
+    out.push(cand[i].name);
+  }
+  return out;
+}
+
+// Insertion sort: distance ascending, ties broken alphabetically. Small
+// pools only, and `Array.prototype.sort` is outside the subset.
+function sortCandidates(cand: SuggestCand[]): void {
+  for (let i = 1; i < cand.length; i++) {
+    const key = cand[i];
+    let j = i - 1;
+    while (
+      j >= 0 &&
+      (cand[j].dist > key.dist || (cand[j].dist === key.dist && cand[j].name > key.name))
+    ) {
+      cand[j + 1] = cand[j];
+      j = j - 1;
+    }
+    cand[j + 1] = key;
+  }
+}
+
+// Shared unknown-command error for the parse loop and the `help` walk:
+// "error: unknown command 'tok'" plus, when something close exists, a
+// "Did you mean this?" block over the node's VISIBLE subcommand names and
+// aliases (hidden commands never surface here); with no close match, the
+// node's usage line instead (the gh convention). Exit code stays 1.
+function printUnknownCommand(
+  prog: ProgramHead,
+  pathLabel: string,
+  node: CommandDef,
+  tok: string,
+): number {
+  const cmdEntries = Object.entries(node.commands);
+  const names: string[] = [];
+  for (let i = 0; i < cmdEntries.length; i++) {
+    if (cmdEntries[i][1].hidden) {
+      continue;
+    }
+    names.push(cmdEntries[i][0]);
+    const al = cmdEntries[i][1].aliases;
+    for (let a = 0; a < al.length; a++) {
+      names.push(al[a]);
+    }
+  }
+  const cands = suggestCommands(tok, names);
+  fail("unknown command '" + tok + "'");
+  if (cands.length > 0) {
+    console.error("");
+    console.error("Did you mean this?");
+    for (let i = 0; i < cands.length; i++) {
+      console.error("  " + cands[i]);
+    }
+  } else {
+    console.error("");
+    console.error("Usage: " + usageLine(pathLabel, node, pathLabel === prog.name));
+  }
+  return 1;
 }

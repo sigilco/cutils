@@ -26,13 +26,23 @@ function prog() {
   };
 }
 
+// The legacy flat layout — byte-compatible with the pre-v1 output.
+function legacyProg() {
+  const p = prog();
+  p.help = { sections: false };
+  return p;
+}
+
 test("no args prints program help", () => {
   const r = capture(() => run(prog(), []));
   assert.equal(r.code, 0);
   const out = r.out.join("\n");
-  assert.match(out, /demo 1\.0\.0 — a demo program/);
-  assert.match(out, /Usage: demo <command> \[options\]/);
-  assert.match(out, /Commands:/);
+  assert.match(out, /^demo 1\.0\.0$/m);
+  assert.match(out, /^DESCRIPTION$/m);
+  assert.match(out, /a demo program/);
+  assert.match(out, /^USAGE$/m);
+  assert.match(out, /demo <command> \[options\]/);
+  assert.match(out, /^COMMANDS$/m);
   assert.match(out, /greet +greet someone/);
   assert.match(out, /add +add numbers/);
   assert.match(out, /--version +show version/);
@@ -42,7 +52,7 @@ test("--help and -h print program help", () => {
   for (const flag of ["--help", "-h"]) {
     const r = capture(() => run(prog(), [flag]));
     assert.equal(r.code, 0);
-    assert.match(r.out.join("\n"), /Usage: demo <command>/);
+    assert.match(r.out.join("\n"), /demo <command>/);
   }
 });
 
@@ -64,10 +74,14 @@ test("<cmd> --help prints usage, args, options table", () => {
   const r = capture(() => run(prog(), ["greet", "--help"]));
   assert.equal(r.code, 0);
   const out = r.out.join("\n");
-  assert.match(out, /demo greet — greet someone/);
-  assert.match(out, /Usage: demo greet <name> \[options\]/);
-  assert.match(out, /Arguments:/);
+  assert.match(out, /^demo greet$/m);
+  assert.match(out, /^DESCRIPTION$/m);
+  assert.match(out, /greet someone/);
+  assert.match(out, /^USAGE$/m);
+  assert.match(out, /demo greet <name> \[options\]/);
+  assert.match(out, /^ARGUMENTS$/m);
   assert.match(out, /<name>/);
+  assert.match(out, /^OPTIONS$/m);
   assert.match(out, /-u, --upper +uppercase output/);
   assert.match(out, /-t, --times <n> +repeat n times \(default: 1\)/);
   assert.match(out, /-h, --help +show help/);
@@ -76,7 +90,7 @@ test("<cmd> --help prints usage, args, options table", () => {
 test("<cmd> -h prints command help when h is unclaimed", () => {
   const r = capture(() => run(prog(), ["greet", "-h"]));
   assert.equal(r.code, 0);
-  assert.match(r.out.join("\n"), /Usage: demo greet/);
+  assert.match(r.out.join("\n"), /demo greet <name>/);
 });
 
 test("-h resolves to a user-declared short option first", () => {
@@ -101,7 +115,7 @@ test("command without options still prints an options table with help", () => {
   const r = capture(() => run(prog(), ["add", "--help"]));
   assert.equal(r.code, 0);
   const out = r.out.join("\n");
-  assert.match(out, /Usage: demo add <a> <b>/);
+  assert.match(out, /demo add <a> <b>/);
   assert.doesNotMatch(out, /\[options\]/);
   assert.match(out, /-h, --help +show help/);
 });
@@ -125,4 +139,42 @@ test("command help works mid-argv (flags before it still parse)", () => {
     ),
   );
   assert.equal(r.code, 0);
+});
+
+// ------------------------------------------------------------ legacy layout
+
+test("sections:false keeps the legacy flat layout byte-compatible", () => {
+  const r = capture(() => run(legacyProg(), []));
+  assert.equal(r.code, 0);
+  assert.deepEqual(r.out, [
+    "demo 1.0.0 — a demo program",
+    "",
+    "Usage: demo <command> [options]",
+    "",
+    "Commands:",
+    "  greet  greet someone",
+    "  add    add numbers",
+    "",
+    "Options:",
+    "  -h, --help     show help",
+    "      --version  show version",
+  ]);
+});
+
+test("sections:false keeps the legacy command layout", () => {
+  const r = capture(() => run(legacyProg(), ["greet", "--help"]));
+  assert.equal(r.code, 0);
+  assert.deepEqual(r.out, [
+    "demo greet — greet someone",
+    "",
+    "Usage: demo greet <name> [options]",
+    "",
+    "Arguments:",
+    "  <name>  ",
+    "",
+    "Options:",
+    "  -u, --upper      uppercase output",
+    "  -t, --times <n>  repeat n times (default: 1)",
+    "  -h, --help       show help",
+  ]);
 });

@@ -65,10 +65,36 @@ expect 0 "Usage: demo <command>"
 expect 0 "demo 1.0.0" --version
 expect 0 "-u, --upper" greet --help
 expect 0 "(default: 1)" greet --help
+# The sectioned layout (the new default) carries the new sections and the
+# program-level bodies.
+expect 0 "DESCRIPTION" sec --help
+expect 0 "sectioned help demo" sec --help
+expect 0 "USAGE" sec --help
+expect 0 "sec <command>" sec --help
+expect 0 "COMMANDS" sec --help
+expect 0 "GLOBAL OPTIONS" sec --help
+expect 0 "-v, --verbose" sec --help
+expect 0 "EXAMPLES" sec --help
+expect 0 "sec hello world" sec --help
+expect 0 "ENVIRONMENT VARIABLES" sec --help
+expect 0 "SEC_TOKEN" sec --help
+expect 0 "LEARN MORE" sec --help
+expect 0 "https://example.com/docs" sec --help
+expect 0 "hello world" sec hello world
+# The legacy layout is still reachable and keeps its flat shape.
+expect 0 "Usage: demo <command>" --help
+# remainder (trailing passthrough capture): the tail is captured verbatim
+expect 0 "enqueue cwd= tail=ls -la" enqueue ls -la
+expect 0 "enqueue cwd=/tmp tail=ls -la" enqueue --cwd /tmp ls -la
+expect 0 "enqueue cwd= tail=ls -la" enqueue -- ls -la
+expect 0 "enqueue cwd= tail=ls --help" enqueue ls --help
+expect_err 1 "missing required argument 'cmd'" enqueue
+
 expect_err 1 "missing required argument 'name'" greet
 expect_err 1 "expected a number, got 'abc'" greet --times abc x
 expect_err 1 "unknown option '--bogus'" greet --bogus x
-expect_err 1 "did you mean 'greet'?" gret x
+expect_err 1 "Did you mean this?" gret x
+expect_err 1 "  greet" gret x
 expect_err 1 "unexpected argument" greet a b
 expect_err 1 "expected an integer <= 10, got 99" greet --times 99 x
 
@@ -88,7 +114,8 @@ expect 0 "api deployed" deploy a
 expect 0 "Usage: demo deploy <command>" deploy
 expect 0 "deploy web" help deploy
 expect_err 1 "unknown command 'wbe'" deploy wbe
-expect_err 1 "did you mean 'web'" deploy wbe
+expect_err 1 "Did you mean this?" deploy wbe
+expect_err 1 "  web" deploy wbe
 expect 0 "slow done" slow
 
 echo "elf-cli-smoke OK"

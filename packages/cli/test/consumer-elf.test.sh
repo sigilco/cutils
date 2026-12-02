@@ -84,11 +84,12 @@ run_ok "variadic attach" "2 tags on 2 files" tags f1 f2 --dry-run --tag a b
 # Subcommand descent + alias.
 run_ok "sub descent"     "web → prod"     tree deploy web --target prod
 run_ok "sub alias"       "api"            tree deploy a
-run_ok "group help"     "Usage: tree deploy <command>" tree deploy --help
+run_ok "group help"     "tree deploy <command>" tree deploy --help
 
 # Help surfaces.
-run_ok "root help"       "Usage: demo <command>" --help
-run_ok "command help"    "Usage: demo greet" greet --help
+run_ok "root help"       "demo <command>" --help
+run_ok "command help"    "demo greet" greet --help
+run_ok "root help sections" "DESCRIPTION" --help
 
 # Errors.
 run_ok "unknown cmd"     "unknown command 'gret'" gret
