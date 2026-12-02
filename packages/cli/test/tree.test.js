@@ -63,21 +63,25 @@ test("alias invokes the command; help lists name|alias", () => {
 test("help pseudo-command walks the tree", () => {
   const r = capture(() => run(tree([]), ["help", "deploy", "web"]));
   assert.equal(r.code, 0);
-  assert.match(r.out.join("\n"), /deploy web — deploy web/);
+  assert.match(r.out.join("\n"), /^t deploy web$/m);
+  assert.match(r.out.join("\n"), /deploy web/);
   assert.match(r.out.join("\n"), /--target/);
 });
 
 test("bare group with no handler prints group help, exit 0", () => {
   const r = capture(() => run(tree([]), ["deploy"]));
   assert.equal(r.code, 0);
-  assert.match(r.out.join("\n"), /Usage: t deploy <command>/);
+  assert.match(r.out.join("\n"), /^USAGE$/m);
+  assert.match(r.out.join("\n"), /t deploy <command>/);
   assert.match(r.out.join("\n"), /deploy web/);
 });
 
 test("unknown subcommand under a group errors with suggestion", () => {
   const r = capture(() => run(tree([]), ["deploy", "wbe"]));
   assert.equal(r.code, 1);
-  assert.match(r.err.join("\n"), /unknown command 'wbe'.*did you mean 'web'/);
+  assert.match(r.err.join("\n"), /unknown command 'wbe'/);
+  assert.match(r.err.join("\n"), /Did you mean this\?/);
+  assert.match(r.err.join("\n"), /^ {2}web$/m);
 });
 
 test("program-level node: single-command CLI, no commands needed", () => {

@@ -12,6 +12,10 @@ const prog = {
   name: "demo",
   version: "1.0.0",
   description: "elf smoke demo",
+  help: { sections: false, color: false },
+  options: {
+    verbose: bool({ short: "v", description: "chatty output" }),
+  },
   commands: {
     greet: command("greet someone", {
       args: ["name"],
@@ -100,6 +104,16 @@ const prog = {
         }),
       },
     }),
+    enqueue: command("enqueue a job", {
+      args: [{ name: "cmd", remainder: true }],
+      options: {
+        cwd: { description: "working directory" },
+      },
+      handler: (opts, args) => {
+        const tail: string[] = args[0];
+        console.log("enqueue cwd=" + String(opts.cwd) + " tail=" + tail.join(" "));
+      },
+    }),
     slow: command("async handler", {
       handler: async (_opts, _args): Promise<void> => {
         await Promise.resolve();
@@ -109,18 +123,48 @@ const prog = {
   },
 };
 
+// A second program with the sectioned help layout (the new default) plus
+// the program-level EXAMPLES / ENVIRONMENT VARIABLES / LEARN MORE bodies.
+const secProg = {
+  name: "sec",
+  version: "2.0.0",
+  description: "sectioned help demo",
+  help: { color: false },
+  examples: "  sec hello world",
+  env: "  SEC_TOKEN  auth token",
+  learnMore: "  https://example.com/docs",
+  options: {
+    verbose: bool({ short: "v", description: "chatty output" }),
+  },
+  commands: {
+    hello: command("say hello", {
+      args: ["who"],
+      handler: (_opts, args) => {
+        console.log("hello " + String(args[0]));
+      },
+    }),
+  },
+};
+
 // The async `slow` command needs runAsync; everything else runs sync. The
 // entry picks the path by argv[1] so both get ELF-smoked in one binary.
+// argv[1] === "sec" runs the sectioned-layout program.
 let useAsync = false;
+let useSectioned = false;
 for (let i = 0; i < process.argv.length; i++) {
   if (process.argv[i] === "slow") {
     useAsync = true;
+  }
+  if (i === 2 && process.argv[i] === "sec") {
+    useSectioned = true;
   }
 }
 if (useAsync) {
   runAsync(prog).then((c) => {
     process.exit(c);
   });
+} else if (useSectioned) {
+  process.exit(run(secProg, process.argv.slice(3)));
 } else {
   process.exit(run(prog));
 }

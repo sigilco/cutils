@@ -89,20 +89,25 @@ test("boolean option rejects a non-boolean attached value", () => {
 test("unknown command suggests on edit distance <= 2", () => {
   const r = capture(() => run(prog(), ["gret", "x"]));
   assert.equal(r.code, 1);
-  assert.match(r.err.join("\n"), /unknown command 'gret' — did you mean 'greet'\?/);
+  assert.match(r.err.join("\n"), /error: unknown command 'gret'/);
+  assert.match(r.err.join("\n"), /Did you mean this\?/);
+  assert.match(r.err.join("\n"), /^ {2}greet$/m);
 });
 
 test("unknown command suggests on prefix", () => {
   const r = capture(() => run(prog(), ["gre", "x"]));
   assert.equal(r.code, 1);
-  assert.match(r.err.join("\n"), /did you mean 'greet'\?/);
+  assert.match(r.err.join("\n"), /Did you mean this\?/);
+  assert.match(r.err.join("\n"), /^ {2}greet$/m);
 });
 
 test("far-away command name gets no suggestion", () => {
   const r = capture(() => run(prog(), ["xyzzy"]));
   assert.equal(r.code, 1);
   assert.match(r.err.join("\n"), /unknown command 'xyzzy'/);
-  assert.doesNotMatch(r.err.join("\n"), /did you mean/);
+  assert.doesNotMatch(r.err.join("\n"), /did you mean/i);
+  // No close match → the node's usage line instead.
+  assert.match(r.err.join("\n"), /^Usage: demo <command>/m);
 });
 
 test("top-level unknown option", () => {
