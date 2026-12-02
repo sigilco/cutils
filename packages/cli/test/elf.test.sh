@@ -84,10 +84,10 @@ expect 0 "hello world" sec hello world
 # The legacy layout is still reachable and keeps its flat shape.
 expect 0 "Usage: demo <command>" --help
 # remainder (trailing passthrough capture): the tail is captured verbatim
-expect 0 "enqueue cwd= tail=ls -la" enqueue ls -la
+expect 0 "enqueue cwd=undefined tail=ls -la" enqueue ls -la
 expect 0 "enqueue cwd=/tmp tail=ls -la" enqueue --cwd /tmp ls -la
-expect 0 "enqueue cwd= tail=ls -la" enqueue -- ls -la
-expect 0 "enqueue cwd= tail=ls --help" enqueue ls --help
+expect 0 "enqueue cwd=undefined tail=ls -la" enqueue -- ls -la
+expect 0 "enqueue cwd=undefined tail=ls --help" enqueue ls --help
 expect_err 1 "missing required argument 'cmd'" enqueue
 
 expect_err 1 "missing required argument 'name'" greet
@@ -103,9 +103,9 @@ expect 0 "2 tags on 2 files" tags f1 f2 --tag a b
 expect 0 "2 tags on 1 files" tags f1 --tag=a --tag=b
 expect 0 "dry 1 tags on 3 files" tags f1 f2 f3 -n --tag x
 expect_err 1 "missing required argument 'files'" tags --tag a
-expect 0 "color=auto cache=true target= out=x" opt --color x
-expect 0 "color=always cache=true target= out=x" opt --color=always x
-expect 0 "color=off cache=false target= out=null" opt --no-cache
+expect 0 "color=auto cache=true target=undefined out=x" opt --color x
+expect 0 "color=always cache=true target=undefined out=x" opt --color=always x
+expect 0 "color=off cache=false target=undefined out=undefined" opt --no-cache
 # env fallback: DEPLOY_TARGET feeds --target when the flag is absent
 out="$(DEPLOY_TARGET=staging "$T/cli-elf" opt)" || fail "env: exit $?"
 case "$out" in *"target=staging"*) ;; *) fail "env: stdout missing 'target=staging' (got: $out)" ;; esac

@@ -27,7 +27,7 @@ const prog = {
       handler: (opts, args) => {
         let who = args[0];
         let word = opts.greeting;
-        if (word === "") {
+        if (word === undefined) {
           word = "hello";
         }
         if (opts.upper) {
@@ -72,10 +72,12 @@ const prog = {
       },
       handler: (opts, args) => {
         let color = "off";
-        if (opts.color === true) {
-          color = "auto";
-        } else if (opts.color !== "") {
-          color = String(opts.color);
+        if (opts.color !== undefined) {
+          if (typeof opts.color === "boolean") {
+            color = opts.color ? "auto" : "off";
+          } else {
+            color = opts.color;
+          }
         }
         console.log(
           "color=" +

@@ -102,7 +102,7 @@ export type OptionInput = OptionSpec | StandardSchemaInput | ValidateFn;
 // named by the string — the v0 form, unchanged.
 export interface ArgSpec {
   name: string;
-  optional?: boolean; // may be omitted; absent → default else null (never undefined)
+  optional?: boolean; // may be omitted; absent → default else undefined (never null)
   variadic?: boolean; // collects the rest of the positionals → array (must be last)
   remainder?: boolean; // passthrough capture: stop option parsing at the first non-option token, keep the whole tail verbatim → array (must be last; always variadic in effect)
   keepDash?: boolean; // remainder only: keep the `--` token itself as the first captured element
@@ -171,6 +171,26 @@ type FlagOrString<O> = O extends { flag: true }
       ? string | boolean
       : string;
 
+// Does the option declare a default? `default: undefined` is not a default
+// (the runtime reads it as absent), so the check compares against undefined
+// rather than testing for the member's presence.
+type HasDefault<O> = O extends { default: infer D } ? ([undefined] extends [D] ? false : true) : false;
+
+// The value one option key holds at runtime. A flag is always present
+// (false when absent) and a variadic is always present ([] when absent), so
+// neither is ever undefined. A value-option without a declared default is
+// undefined when the user did not pass it — "not given" is its own fact,
+// distinct from "given as an empty string" and from "given as null".
+type OptValue<O, T> = O extends { flag: true }
+  ? T
+  : O extends { variadic: true }
+    ? T extends readonly (infer _E)[]
+      ? T
+      : T[]
+    : HasDefault<O> extends true
+      ? T
+      : T | undefined;
+
 // Mapped type: the options literal drives the handler's `opts` shape, and
 // the Standard Schema `types.output` channel is the ONLY type source:
 //   bare schema entry      → its declared output
@@ -180,28 +200,29 @@ type FlagOrString<O> = O extends { flag: true }
 //   { optionalValue: true} → schema output, else string | boolean
 //   everything else        → string — absent a schema, argv IS strings
 // Every declared key is present at runtime — absent options take the
-// default, else flag → false, else "" — so members are never optional.
+// default, else flag → false, else undefined — so members are never
+// optional. An absent value-option is undefined, not "" and not null:
+// "not given" is its own fact, distinguishable from "given as an empty
+// string" and from "given as null".
 // Keys remap through CamelKey (`"x-y"` → `xY`).
 export type OptsFromOptions<O extends Record<string, OptionInput>> = {
   [K in keyof O as K extends string ? CamelKey<K> : K]: O[K] extends { "~standard": unknown }
-    ? SchemaOutput<O[K]>
+    ? SchemaOutput<O[K]> | undefined
     : O[K] extends { validate: unknown }
-      ? SchemaOutput<O[K]>
+      ? SchemaOutput<O[K]> | undefined
       : O[K] extends ValidateFn
         ? unknown
         : O[K] extends { schema?: infer S }
           ? [NonNullable<S>] extends [never]
-            ? FlagOrString<O[K]>
+            ? OptValue<O[K], FlagOrString<O[K]>>
             : SchemaOutput<NonNullable<S>> extends infer T
               ? [T] extends [NoSchemaOutput]
                 ? unknown
                 : [unknown] extends [T]
                   ? unknown
-                  : O[K] extends { variadic: true }
-                    ? T[]
-                    : T
+                  : OptValue<O[K], T>
               : unknown
-          : FlagOrString<O[K]>;
+          : OptValue<O[K], FlagOrString<O[K]>>;
 };
 
 // The output type of one positional arg entry: `{schema: S}` → S's output,
@@ -219,7 +240,8 @@ type ArgOut<T> = T extends string
     : string;
 
 // Mapped tuple: `args` entries drive the handler's `args` tuple shape.
-// optional → `Out | null` (absent optional is null, never undefined);
+// optional → `Out | undefined` (absent optional is undefined, never null:
+// an absent value is "not given", which is not the same as a null value);
 // required variadic → `Out, ...Out[]`; optional variadic → `...Out[]`.
 // A non-tuple `args` annotation (e.g. a plain `string[]`) keeps the legacy
 // `string[]` shape.
@@ -237,7 +259,7 @@ export type ArgsFromSpec<
         : H extends { variadic: true }
           ? [...Acc, ArgOut<H>[]]
           : H extends { optional: true }
-            ? ArgsFromSpec<T, [...Acc, ArgOut<H> | null]>
+            ? ArgsFromSpec<T, [...Acc, ArgOut<H> | undefined]>
             : ArgsFromSpec<T, [...Acc, ArgOut<H>]>
       : Acc
     : Acc;
@@ -373,7 +395,9 @@ export interface ParsedInput {
  * @param {BuiltinOptsTwin} [extra]
  * @returns {{schema?: ValidatorTwin, flag?: boolean, optionalValue?: boolean, variadic?: boolean, negatable?: boolean, short?: string, env?: string, hidden?: boolean, default?: unknown, description?: string, metavar?: string}}
  */
-export function str(extra?: BuiltinOpts): OptionSpec & { schema: TypedValidator<string> } {
+export function str<D>(extra: BuiltinOpts & { default: D }): OptionSpec & { schema: TypedValidator<string>; default: D };
+export function str(extra?: BuiltinOpts): OptionSpec & { schema: TypedValidator<string>; default?: undefined };
+export function str(extra?: BuiltinOpts): OptionSpec & { schema: TypedValidator<string>; default?: unknown } {
   const v: TypedValidator<string> = {
     validate: (value: unknown): StandardResult => {
       if (typeof value === "string") {
@@ -388,10 +412,13 @@ export function str(extra?: BuiltinOpts): OptionSpec & { schema: TypedValidator<
   // instead of a copy (SC6001) where Node shares the reference.
   return mergeExtra(spec, extra) as OptionSpec & {
     schema: TypedValidator<string>;
+    default?: unknown;
   };
 }
 
-export function num(extra?: NumOpts): OptionSpec & { schema: TypedValidator<number> } {
+export function num<D>(extra: NumOpts & { default: D }): OptionSpec & { schema: TypedValidator<number>; default: D };
+export function num(extra?: NumOpts): OptionSpec & { schema: TypedValidator<number>; default?: undefined };
+export function num(extra?: NumOpts): OptionSpec & { schema: TypedValidator<number>; default?: unknown } {
   const lo = extra !== undefined && extra.min !== undefined ? extra.min : null;
   const hi = extra !== undefined && extra.max !== undefined ? extra.max : null;
   const v: TypedValidator<number> = {
@@ -416,10 +443,13 @@ export function num(extra?: NumOpts): OptionSpec & { schema: TypedValidator<numb
   const spec: OptionSpec = { schema: v, metavar: "n" };
   return mergeExtra(spec, extra) as OptionSpec & {
     schema: TypedValidator<number>;
+    default?: unknown;
   };
 }
 
-export function int(extra?: NumOpts): OptionSpec & { schema: TypedValidator<number> } {
+export function int<D>(extra: NumOpts & { default: D }): OptionSpec & { schema: TypedValidator<number>; default: D };
+export function int(extra?: NumOpts): OptionSpec & { schema: TypedValidator<number>; default?: undefined };
+export function int(extra?: NumOpts): OptionSpec & { schema: TypedValidator<number>; default?: unknown } {
   const lo = extra !== undefined && extra.min !== undefined ? extra.min : null;
   const hi = extra !== undefined && extra.max !== undefined ? extra.max : null;
   const v: TypedValidator<number> = {
@@ -447,12 +477,13 @@ export function int(extra?: NumOpts): OptionSpec & { schema: TypedValidator<numb
   const spec: OptionSpec = { schema: v, metavar: "int" };
   return mergeExtra(spec, extra) as OptionSpec & {
     schema: TypedValidator<number>;
+    default?: unknown;
   };
 }
 
 export function bool(
   extra?: BuiltinOpts,
-): OptionSpec & { flag: true; schema: TypedValidator<boolean> } {
+): OptionSpec & { flag: true; schema: TypedValidator<boolean>; default?: unknown } {
   const v: TypedValidator<boolean> = {
     validate: (value: unknown): StandardResult => {
       if (value === true || value === "true" || value === "1") {
@@ -468,6 +499,7 @@ export function bool(
   return mergeExtra(spec, extra) as OptionSpec & {
     flag: true;
     schema: TypedValidator<boolean>;
+    default?: unknown;
   };
 }
 
@@ -951,7 +983,10 @@ interface Scan {
 function seedValues(optionEntries: [string, OptionDef][]): Record<string, unknown> {
   const values: Record<string, unknown> = {};
   // Seed every declared key: validated default, else env value, else the
-  // zero value — false for flags, [] for variadic, "" for value-options.
+  // zero value — false for flags, [] for variadic, undefined for value-options.
+  // An absent value-option is "not given", which is not the same as "given as
+  // an empty string"; a consumer narrowing on `=== undefined` can tell them
+  // apart, and a schema that rejects undefined makes the option required.
   for (let i = 0; i < optionEntries.length; i++) {
     const def = optionEntries[i][1];
     const key = def.optsKey;
@@ -964,7 +999,7 @@ function seedValues(optionEntries: [string, OptionDef][]): Record<string, unknow
     } else if (def.variadic) {
       values[key] = [];
     } else {
-      values[key] = "";
+      values[key] = undefined;
     }
   }
   return values;
@@ -1349,7 +1384,10 @@ function assignArgs(node: CommandDef, positionals: string[], tail: string[]): As
       continue;
     }
     if (def.optional) {
-      slots.push(def.hasDefault ? def.defaultValue : null);
+      // Absent optional: undefined, never null. "Not given" and "given as
+      // null" are different facts, and a consumer narrowing on `=== undefined`
+      // can tell them apart. A declared default still wins.
+      slots.push(def.hasDefault ? def.defaultValue : undefined);
       continue;
     }
     return { error: "missing required argument '" + def.name + "'", args: [] };
@@ -1409,7 +1447,10 @@ async function assignArgsAsync(
       continue;
     }
     if (def.optional) {
-      slots.push(def.hasDefault ? def.defaultValue : null);
+      // Absent optional: undefined, never null. "Not given" and "given as
+      // null" are different facts, and a consumer narrowing on `=== undefined`
+      // can tell them apart. A declared default still wins.
+      slots.push(def.hasDefault ? def.defaultValue : undefined);
       continue;
     }
     return { error: "missing required argument '" + def.name + "'", args: [] };
@@ -1445,6 +1486,13 @@ function validateOptsSync(
   for (let e = 0; e < optionEntries.length; e++) {
     const def = optionEntries[e][1];
     const v = valueOf(values, def.optsKey);
+    // An absent value-option stays undefined: there is nothing to validate,
+    // and running the schema on undefined would either throw or coerce a
+    // value the user never gave. A declared default was already validated
+    // at command() time.
+    if (v === undefined && !def.flag) {
+      continue;
+    }
     if (def.schema !== null) {
       if (def.variadic) {
         const outs: unknown[] = [];
@@ -1486,6 +1534,13 @@ async function validateOptsAsync(
   for (let e = 0; e < optionEntries.length; e++) {
     const def = optionEntries[e][1];
     const v = valueOf(values, def.optsKey);
+    // An absent value-option stays undefined: there is nothing to validate,
+    // and running the schema on undefined would either throw or coerce a
+    // value the user never gave. A declared default was already validated
+    // at command() time.
+    if (v === undefined && !def.flag) {
+      continue;
+    }
     if (def.schema !== null) {
       if (def.variadic) {
         const outs: unknown[] = [];

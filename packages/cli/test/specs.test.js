@@ -156,7 +156,7 @@ test("env fallback: env value used when flag absent, explicit wins", () => {
     assert.equal(got[1].target, "explicit");
     delete process.env.CUTILS_TEST_TARGET;
     capture(() => run(p, ["c"]));
-    assert.equal(got[2].target, "");
+    assert.equal(got[2].target, undefined);
   } finally {
     if (prev === undefined) {
       delete process.env.CUTILS_TEST_TARGET;

@@ -41,7 +41,7 @@ test("parent options before the subcommand token bind the parent", () => {
   // --verbose is a root option; it must not reach the child
   const r = capture(() => run(tree(hit), ["--verbose", "deploy", "web"]));
   assert.equal(r.code, 0);
-  assert.deepEqual(hit[0][1], { target: "" });
+  assert.deepEqual(hit[0][1], { target: undefined });
 });
 
 test("options after the subcommand token belong to the child", () => {
