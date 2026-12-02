@@ -71,9 +71,12 @@ test("remainder: -- ends option parsing, the dash is consumed", () => {
 
 test("remainder with keepDash: the -- token is the first captured element", () => {
   let seen;
-  const p = prog((opts, args) => {
-    seen = { opts, args };
-  }, { name: "cmd", remainder: true, keepDash: true });
+  const p = prog(
+    (opts, args) => {
+      seen = { opts, args };
+    },
+    { name: "cmd", remainder: true, keepDash: true },
+  );
   const r = capture(() => run(p, ["enqueue", "--", "ls"]));
   assert.equal(r.code, 0);
   assert.deepEqual(seen.args, [["--", "ls"]]);
@@ -81,9 +84,12 @@ test("remainder with keepDash: the -- token is the first captured element", () =
 
 test("remainder with keepDash: the dash is still consumed without a -- token", () => {
   let seen;
-  const p = prog((opts, args) => {
-    seen = { opts, args };
-  }, { name: "cmd", remainder: true, keepDash: true });
+  const p = prog(
+    (opts, args) => {
+      seen = { opts, args };
+    },
+    { name: "cmd", remainder: true, keepDash: true },
+  );
   const r = capture(() => run(p, ["enqueue", "ls"]));
   assert.equal(r.code, 0);
   assert.deepEqual(seen.args, [["ls"]]);
@@ -119,9 +125,12 @@ test("remainder: -h after the tail is captured verbatim", () => {
 
 test("remainder: an empty tail is an empty array when optional", () => {
   let seen;
-  const p = prog((opts, args) => {
-    seen = { opts, args };
-  }, { name: "cmd", remainder: true, optional: true });
+  const p = prog(
+    (opts, args) => {
+      seen = { opts, args };
+    },
+    { name: "cmd", remainder: true, optional: true },
+  );
   const r = capture(() => run(p, ["enqueue"]));
   assert.equal(r.code, 0);
   assert.deepEqual(seen.args, [[]]);
@@ -152,15 +161,12 @@ test("remainder: unknown options AFTER the tail are captured, not an error", () 
 });
 
 test("a command WITHOUT a remainder arg still errors on an unknown option", () => {
-  let seen;
   const p = {
     name: "demo",
     commands: {
       enqueue: command("enqueue a job", {
         args: ["name"],
-        handler: (opts, args) => {
-          seen = args;
-        },
+        handler: () => {},
       }),
     },
   };
@@ -171,9 +177,6 @@ test("a command WITHOUT a remainder arg still errors on an unknown option", () =
 
 test("a required positional before the remainder consumes its token first", () => {
   let seen;
-  const p = prog((opts, args) => {
-    seen = { opts, args };
-  }, { name: "cmd", remainder: true });
   const p2 = {
     name: "demo",
     commands: {
@@ -268,9 +271,12 @@ test("help shows the remainder arg label with a ... suffix", () => {
 
 test("remainder: -- alone captures an empty tail", () => {
   let seen;
-  const p = prog((opts, args) => {
-    seen = { opts, args };
-  }, { name: "cmd", remainder: true, optional: true });
+  const p = prog(
+    (opts, args) => {
+      seen = { opts, args };
+    },
+    { name: "cmd", remainder: true, optional: true },
+  );
   const r = capture(() => run(p, ["enqueue", "--"]));
   assert.equal(r.code, 0);
   assert.deepEqual(seen.args, [[]]);
@@ -278,9 +284,12 @@ test("remainder: -- alone captures an empty tail", () => {
 
 test("remainder: -- before the tail still hides tail options from the parser", () => {
   let seen;
-  const p = prog((opts, args) => {
-    seen = { opts, args };
-  }, { name: "cmd", remainder: true, optional: true });
+  const p = prog(
+    (opts, args) => {
+      seen = { opts, args };
+    },
+    { name: "cmd", remainder: true, optional: true },
+  );
   const r = capture(() => run(p, ["enqueue", "--", "--force", "-x"]));
   assert.equal(r.code, 0);
   assert.deepEqual(seen.args, [["--force", "-x"]]);
