@@ -18,7 +18,7 @@ const prog = {
       handler: (opts, args) => {
         let who = args[0];
         let word = opts.greeting;
-        if (word === "") {
+        if (word === undefined) {
           word = "hello";
         }
         if (opts.upper) {
