@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { command, int, run } from "../dist/esm/index.js";
 import { capture } from "./helpers.js";
 
-test("optional positional absent is null", () => {
+test("optional positional absent is undefined", () => {
   let seen;
   const p = {
     name: "d",
@@ -19,7 +19,7 @@ test("optional positional absent is null", () => {
   };
   const r = capture(() => run(p, ["c", "x"]));
   assert.equal(r.code, 0);
-  assert.deepEqual(seen, ["x", null]);
+  assert.deepEqual(seen, ["x", undefined]);
 });
 
 test("optional positional takes declared default", () => {

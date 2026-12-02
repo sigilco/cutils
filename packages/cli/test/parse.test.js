@@ -29,7 +29,7 @@ test("long boolean flag and defaults", () => {
   });
   const r = capture(() => run(p, ["greet", "--upper", "world"]));
   assert.equal(r.code, 0);
-  assert.deepEqual(seen.opts, { upper: true, times: 1, greeting: "" });
+  assert.deepEqual(seen.opts, { upper: true, times: 1, greeting: undefined });
   assert.deepEqual(seen.args, ["world"]);
 });
 
@@ -40,7 +40,7 @@ test("boolean stays false and number zero-defaults without flags", () => {
   });
   const r = capture(() => run(p, ["greet", "world"]));
   assert.equal(r.code, 0);
-  assert.deepEqual(seen, { upper: false, times: 1, greeting: "" });
+  assert.deepEqual(seen, { upper: false, times: 1, greeting: undefined });
 });
 
 test("--opt value and --opt=value", () => {
@@ -108,10 +108,10 @@ test("short flags: -u, -t 3, -t3, clustered -ut3", () => {
   capture(() => run(p, ["greet", "-t", "2", "world"]));
   capture(() => run(p, ["greet", "-t3", "world"]));
   capture(() => run(p, ["greet", "-ut3", "world"]));
-  assert.deepEqual(got[0], { upper: true, times: 1, greeting: "" });
-  assert.deepEqual(got[1], { upper: false, times: 2, greeting: "" });
-  assert.deepEqual(got[2], { upper: false, times: 3, greeting: "" });
-  assert.deepEqual(got[3], { upper: true, times: 3, greeting: "" });
+  assert.deepEqual(got[0], { upper: true, times: 1, greeting: undefined });
+  assert.deepEqual(got[1], { upper: false, times: 2, greeting: undefined });
+  assert.deepEqual(got[2], { upper: false, times: 3, greeting: undefined });
+  assert.deepEqual(got[3], { upper: true, times: 3, greeting: undefined });
 });
 
 test("--flag=false parses boolean attached values", () => {

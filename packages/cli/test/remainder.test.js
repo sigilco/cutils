@@ -34,7 +34,7 @@ test("remainder captures the tail verbatim (options in the tail are not parsed)"
   const r = capture(() => run(p, ["enqueue", "ls", "-la"]));
   assert.equal(r.code, 0);
   assert.deepEqual(seen.args, [["ls", "-la"]]);
-  assert.equal(seen.opts.cwd, "");
+  assert.equal(seen.opts.cwd, undefined);
 });
 
 test("remainder: declared options before the tail still parse", () => {

@@ -201,7 +201,7 @@ test("a real Standard-Schema-shaped validator object fits the interface", () => 
     },
   };
   const ok = capture(() => run(p, ["c", "--greeting", "hi"]));
-  const bad = capture(() => run(p, ["c"])); // "" zero value fails the schema
+  const bad = capture(() => run(p, ["c", "--greeting", ""])); // empty string fails the schema
   assert.equal(ok.code, 0);
   assert.equal(bad.code, 1);
   assert.match(bad.err.join("\n"), /expected non-empty string/);

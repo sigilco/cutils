@@ -63,9 +63,13 @@ output: O}` — `output` must be a REQUIRED member, matching the Standard
 - **Schema-less flag attached values** (`--flag=false`): `true`/`1`→true,
   `false`/`0`→false, else error — done in the validation pass, not the
   parse loop.
-- **`opts` keys are always present**: absent flag → `default` else the
-  zero value (`false`/`""`). A schema that rejects `""` makes its option
-  effectively required — document via `default`.
+- **`opts` keys are always present, but "absent" is `undefined`**: absent
+  flag → `default` else `false`; absent variadic → `[]`; absent value-option
+  → `default` else `undefined` (never `""`, never `null`). "Not given" is
+  its own fact, distinguishable from "given as an empty string". The mapped
+  type mirrors this: value-options without a declared `default` type as
+  `T | undefined`; with a `default` they type as `T`. Optional positionals
+  follow the same rule (`undefined`, not `null`).
 - **`run` never exits**: returns the code; `process.exit(run({...}))` is
   the consumer idiom. Keeps `node --test` tests in-process.
 - **`-h` yields to a declared `short: "h"`** — check `findShort` before

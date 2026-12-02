@@ -100,7 +100,9 @@ const prog: ProgramSpec = {
         // every member's type comes from its schema's types.output.
         const shout: boolean = opts.upper;
         const n: number = opts.times;
-        const g: string = opts.greeting;
+        // greeting has no declared default, so its type is string | undefined:
+        // absent at runtime is undefined, and the gate narrows before use.
+        const g: string | undefined = opts.greeting;
         const c: number = opts.count;
         const lv: number = opts.level;
         const u: unknown = opts.mark;
@@ -121,7 +123,8 @@ const prog: ProgramSpec = {
         mode: onlyOk, // bare whole-schema object — the option IS the schema
       },
       handler: (opts, _args) => {
-        const m: "ok" = opts.mode;
+        // A bare schema entry with no default is `"ok" | undefined`.
+        const m: "ok" | undefined = opts.mode;
         console.log("mode " + m);
       },
     }),
@@ -208,8 +211,8 @@ const deep = command("deploy things", {
     web: command("deploy web", {
       options: { target: str({ env: "DEPLOY_TARGET" }) },
       handler: (opts, _args) => {
-        const t: string = opts.target;
-        console.log("web → " + t);
+        const t: string | undefined = opts.target;
+        console.log("web → " + (t === undefined ? "?" : t));
       },
     }),
     api: command("deploy api", {
@@ -234,7 +237,7 @@ const optvals = command("optional/negated", {
     cache: { flag: true, negatable: true, default: true, description: "caching" },
   },
   handler: (opts, args) => {
-    const c: string | boolean = opts.color;
+    const c: string | boolean | undefined = opts.color;
     const k: boolean = opts.cache;
     const out = args[0];
     void c;
@@ -277,7 +280,7 @@ code += run(
     args: [{ name: "who", optional: true }],
     options: { n: num({ min: 0 }) },
     handler: (opts, args) => {
-      const n: number = opts.n;
+      const n: number | undefined = opts.n;
       const maybe = args[0];
       void n;
       void maybe;
