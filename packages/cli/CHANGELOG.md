@@ -1,5 +1,11 @@
 # @cutils/cli
 
+## 0.9.0
+
+### Minor Changes
+
+- feat(cli): remainder arg passthrough, sectioned help renderer with optional color, and did-you-mean suggestions on unknown commands
+
 ## 0.8.1
 
 ## 0.8.0
