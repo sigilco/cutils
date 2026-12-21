@@ -47,7 +47,7 @@ jobs:
       - run: pnpm --filter @cutils/keyring build
       - run: |
           dbus-run-session -- bash -c '
-            eval "$(echo -n "" | gnome-keyring-daemon --unlock --components=secrets)"
+            eval "$(printf test | gnome-keyring-daemon --unlock --components=secrets)"
             export KEYRING_REQUIRE_STORE=1
             pnpm --filter @cutils/keyring test
           '
