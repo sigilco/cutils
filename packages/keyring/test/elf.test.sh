@@ -16,6 +16,21 @@ fail() {
   exit 1
 }
 
+# No OS store on this host (typical CI container): skip, unless the job says a
+# store is required (KEYRING_REQUIRE_STORE=1), in which case missing is a failure.
+has_store=0
+case "$(uname -s)" in
+  Darwin) command -v security >/dev/null && has_store=1 ;;
+  Linux) command -v secret-tool >/dev/null && [ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ] && has_store=1 ;;
+esac
+if [ "$has_store" = 0 ]; then
+  if [ "${KEYRING_REQUIRE_STORE:-0}" = 1 ]; then
+    fail "no OS secret store on this host but KEYRING_REQUIRE_STORE=1"
+  fi
+  echo "elf-keyring-smoke SKIP: no OS secret store on this host"
+  exit 0
+fi
+
 # Prefer the workspace-root binary; fall back to PATH.
 BIN="scriptc"
 if [ -x ../../node_modules/.bin/scriptc ]; then

@@ -119,7 +119,9 @@ export class ShellBackend extends KeyringBackend {
       return onPath("security");
     }
     if (this.os === "linux") {
-      return onPath("secret-tool");
+      // secret-tool talks to the Secret Service over the D-Bus session bus.
+      const bus = process.env["DBUS_SESSION_BUS_ADDRESS"];
+      return typeof bus === "string" && bus.length > 0 && onPath("secret-tool");
     }
     if (this.os === "win32") {
       return onPath("powershell");
