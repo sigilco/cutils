@@ -1,0 +1,53 @@
+{
+  "name": "@cutils/keyring",
+  "version": "0.9.0",
+  "description": "Cross-platform OS secret store (Keychain, Secret Service, Credential Manager) behind one port, authored inside the scriptc compilable subset",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sigilco/cutils.git",
+    "directory": "packages/keyring"
+  },
+  "files": [
+    "dist",
+    "src"
+  ],
+  "type": "module",
+  "main": "./dist/esm/index.js",
+  "types": "./dist/esm/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/esm/index.d.ts",
+      "import": "./dist/esm/index.js"
+    },
+    "./package.json": "./package.json",
+    "./elf": "./dist/esm/index.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "pnpm run build && node --test test/*.test.js && bash test/elf.test.sh"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.0"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "author": "Joaquin Terrasa & contributors",
+  "keywords": [
+    "keyring",
+    "keychain",
+    "secrets",
+    "credential-manager",
+    "secret-service",
+    "scriptc",
+    "native"
+  ],
+  "homepage": "https://github.com/sigilco/cutils/tree/main/packages/keyring#readme",
+  "bugs": {
+    "url": "https://github.com/sigilco/cutils/issues"
+  },
+  "sideEffects": false
+}
