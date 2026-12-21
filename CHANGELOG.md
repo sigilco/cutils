@@ -3,12 +3,18 @@
 ## Unreleased
 
 <!-- release:start -->
+## 0.10.0
+
+### Features
+
+- **@cutils/keyring:** New package: OS secret store port with shell (macOS, Linux, Windows) and memory backends.
+<!-- release:end -->
+
 ## 0.9.0
 
 ### Features
 
 - **@cutils/cli:** `remainder: true` on a positional captures the tail of argv verbatim, the passthrough mode wrapper CLIs need (`enqueue ls -la` captures `["ls","-la"]` instead of failing on `-l`); `keepDash: true` keeps the `--` token. The generated help screen is now sectioned (DESCRIPTION / USAGE / COMMANDS / OPTIONS / GLOBAL OPTIONS / EXAMPLES / ENVIRONMENT / LEARN MORE) with two-column aligned rows, hanging-indent wrapping at a configurable width, and ANSI styling when stdout is a terminal (`NO_COLOR`/`FORCE_COLOR`/`TERM=dumb` are honored; `shouldColor()` is exported). Unknown commands print a `Did you mean this?` block with up to three candidates, or the usage line; `suggestCommands()` is exported. The legacy flat help layout stays reachable via `help: { sections: false }`.
-<!-- release:end -->
 
 ## 0.8.1
 

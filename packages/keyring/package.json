@@ -1,6 +1,6 @@
 {
   "name": "@cutils/keyring",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "description": "Cross-platform OS secret store (Keychain, Secret Service, Credential Manager) behind one port, authored inside the scriptc compilable subset",
   "license": "Apache-2.0",
   "repository": {

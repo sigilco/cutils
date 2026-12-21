@@ -39,6 +39,10 @@
   dir: packages/ffi
   intents:
     - little-ravens-end
+"@cutils/keyring@0.10.0":
+  dir: packages/keyring
+  intents:
+    - clever-chairs-report
 "@cutils/mongo@0.2.0":
   dir: packages/mongo
   intents:
