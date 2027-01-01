@@ -348,15 +348,6 @@ importers:
         specifier: ^1.1.0
         version: 1.5.0(typescript@5.9.3)
 
-  packages/proptest:
-    devDependencies:
-      '@types/node':
-        specifier: ^24.0.0
-        version: 24.19.2
-      typescript:
-        specifier: ^5.9.0
-        version: 5.9.3
-
   packages/sqlite:
     devDependencies:
       '@chttp/val':

@@ -121,9 +121,9 @@ The same pattern `@cutils/cache` uses for `CacheCore`/`Cache`. Two reasons: a pl
 
 ## Related
 
-- [`@cutils/proptest`](../proptest) — property-based testing with shrinking, for the properties that a state machine's invariants do not cover.
 - [`stateright`](https://crates.io/crates/stateright) — the Rust crate this package's vocabulary follows.
 - [`proptest-state-machine`](https://crates.io/crates/proptest-state-machine) — the Rust crate whose transition-system shape informed the API.
+- [`@botiroff/pnueli`](https://github.com/BOTIROFF-D/pnueli) — a pure TypeScript explicit-state model checker; the closest existing package, and the reason this one exists: no mainstream TypeScript model checker ships an explicit bound-reached status alongside JSON-state helpers, so each of them leans on a wrapper to get one.
 
 ## License
 
