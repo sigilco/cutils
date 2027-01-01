@@ -22,11 +22,11 @@
 
 ## fast-check / stateright divergences (keep the README in sync)
 
-| Reference                                         | @cutils/model                                                      | Why                                                          |
-| ------------------------------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------ |
-| stateright `Model` is a trait                     | `Model` is a non-generic class with `initial`/`groups`/`invariant` | the subset bans function-bearing records and generic classes |
-| stateright `check` returns a `Checker`            | `checkModel` returns a plain `CheckResult` record                  | plain records are legal when they hold no function values    |
-| stateright explores with a frontier + visited set | plain array frontier + `{ [k: string]: boolean }` dedup record     | no `Map`/`Set` in the subset                                 |
-| `@ts-model-checker/core` takes a TLA+-style AST   | takes a plain TypeScript transition function                       | an AST interpreter would be far beyond scope                 |
-| `@anomaly/tear` is sampled model-based testing    | exhaustive BFS with deduplication                                  | sampling is `@cutils/proptest`'s job, not this package's     |
-| `Map<string, ReachableState>` for the frontier    | `ReachableState[]` array consumed by index                         | no `Map` in the subset                                       |
+| Reference                                         | @cutils/model                                                      | Why                                                                |
+| ------------------------------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------ |
+| stateright `Model` is a trait                     | `Model` is a non-generic class with `initial`/`groups`/`invariant` | the subset bans function-bearing records and generic classes       |
+| stateright `check` returns a `Checker`            | `checkModel` returns a plain `CheckResult` record                  | plain records are legal when they hold no function values          |
+| stateright explores with a frontier + visited set | plain array frontier + `{ [k: string]: boolean }` dedup record     | no `Map`/`Set` in the subset                                       |
+| `@ts-model-checker/core` takes a TLA+-style AST   | takes a plain TypeScript transition function                       | an AST interpreter would be far beyond scope                       |
+| `@anomaly/tear` is sampled model-based testing    | exhaustive BFS with deduplication                                  | sampled property testing is `fast-check`'s job, not this package's |
+| `Map<string, ReachableState>` for the frontier    | `ReachableState[]` array consumed by index                         | no `Map` in the subset                                             |

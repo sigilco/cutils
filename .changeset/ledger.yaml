@@ -72,10 +72,6 @@
   dir: packages/postgres
   intents:
     - postgres-elf-entry
-"@cutils/proptest@0.11.0":
-  dir: packages/proptest
-  intents:
-    - model-proptest
 "@cutils/sqlite@0.1.0":
   dir: packages/sqlite
   intents:
