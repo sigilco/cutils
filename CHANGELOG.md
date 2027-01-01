@@ -3,12 +3,19 @@
 ## Unreleased
 
 <!-- release:start -->
+## 0.11.0
+
+### Features
+
+- **@cutils/model:** New package: exhaustive state-space model checking with invariant checking and shortest counterexample paths.
+- **@cutils/proptest:** New package: property-based testing with seeded generation, deterministic shrinking, and minimal counterexample reporting.
+<!-- release:end -->
+
 ## 0.10.0
 
 ### Features
 
 - **@cutils/keyring:** New package: OS secret store port with shell (macOS, Linux, Windows) and memory backends.
-<!-- release:end -->
 
 ## 0.9.0
 

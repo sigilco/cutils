@@ -3,6 +3,6 @@
 "@cutils/proptest": minor
 ---
 
-feat(model): add @cutils/model — exhaustive state-space model checking
+New package: exhaustive state-space model checking with invariant checking and shortest counterexample paths.
 
-feat(proptest): add @cutils/proptest — property-based testing with shrinking
+New package: property-based testing with seeded generation, deterministic shrinking, and minimal counterexample reporting.
